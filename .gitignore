@@ -1,0 +1,23 @@
+## .NET build output
+bin/
+obj/
+nupkgs/
+*.user
+*.suo
+.vs/
+
+## Rider / VS Code
+.idea/
+.vscode/
+
+## Test / coverage
+[Tt]est[Rr]esult*/
+coverage*.json
+coverage*.xml
+*.coverage
+
+## Working notes are not part of the repository
+claudedocs/
+CLAUDE.md
+
+.env

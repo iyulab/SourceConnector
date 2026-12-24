@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SourceConnector.OData\SourceConnector.OData.csproj" />
+  </ItemGroup>
+
+</Project>

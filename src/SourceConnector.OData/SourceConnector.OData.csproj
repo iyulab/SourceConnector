@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Reads an OData 4 service through SourceConnector: whole sets that rows leaving meanwhile do not disturb, look-ups, and changes where the service tracks them.</Description>
+    <PackageTags>connector;odata;odata-v4;delta;change-tracking;data-source</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SourceConnector\SourceConnector.csproj" />
+    <InternalsVisibleTo Include="SourceConnector.OData.Tests" />
+  </ItemGroup>
+
+</Project>

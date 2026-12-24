@@ -1,0 +1,57 @@
+using System.Net.Http.Headers;
+using System.Text;
+
+namespace SourceConnector.Http;
+
+/// <summary>Gives a secret when it is needed. It is asked each time and what it gives is not kept.</summary>
+public delegate ValueTask<string> SecretProvider(CancellationToken cancellationToken);
+
+/// <summary>
+/// The account a source is read with over HTTP. An account that was refused is not presented again for a while: every read would otherwise be another
+/// failed sign-in, and a source that locks an account for those would lock this one. Share one account object among the reads that use the account.
+/// </summary>
+public abstract class HttpAccount
+{
+    /// <summary>
+    /// The credential to send. <paramref name="refused"/> is one the source has just answered <c>401</c> to: another is given, or the account is refused.
+    /// </summary>
+    /// <exception cref="SourceFailureException">There is none to send; <see cref="SourceFailureKind.Refused"/> also while a refused account rests.</exception>
+    public abstract ValueTask<AuthenticationHeaderValue> AuthorizeAsync(AuthenticationHeaderValue? refused, CancellationToken cancellationToken);
+
+    /// <summary>A user name and a password, sent with every request (HTTP Basic).</summary>
+    public static HttpAccount Basic(string user, SecretProvider password, RefusalRest? rest = null, TimeProvider? time = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(user);
+        return user.Contains(':', StringComparison.Ordinal)
+            ? throw new ArgumentException("A user name sent with HTTP Basic holds no colon.", nameof(user))
+            : new FixedAccount(password, secret => new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{secret}"))), rest, time);
+    }
+
+    /// <summary>A token that was given beforehand, an API key say, sent with every request.</summary>
+    public static HttpAccount Bearer(SecretProvider token, RefusalRest? rest = null, TimeProvider? time = null) =>
+        new FixedAccount(token, secret => new AuthenticationHeaderValue("Bearer", secret), rest, time);
+
+    private sealed class FixedAccount(SecretProvider secret, Func<string, AuthenticationHeaderValue> write, RefusalRest? rest, TimeProvider? time) : HttpAccount
+    {
+        private readonly RefusedAccount resting = new(rest, time);
+
+        public override async ValueTask<AuthenticationHeaderValue> AuthorizeAsync(AuthenticationHeaderValue? refused, CancellationToken cancellationToken)
+        {
+            resting.ThrowIfResting();
+            var credential = write(await secret(cancellationToken).ConfigureAwait(false));
+
+            // a secret that was changed meanwhile is another credential, and has not been refused
+            return refused is null || !credential.Equals(refused) ? credential : throw resting.Refuse(SourceFailureKind.Refused, null, null);
+        }
+    }
+}
+
+/// <summary>
+/// How long an account that was refused is not presented again: <paramref name="First"/>, doubled for every further refusal in a row, up to
+/// <paramref name="Longest"/>.
+/// </summary>
+public sealed record RefusalRest(TimeSpan First, TimeSpan Longest)
+{
+    /// <summary>Half a minute, up to a quarter of an hour.</summary>
+    public static RefusalRest Default { get; } = new(TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(15));
+}

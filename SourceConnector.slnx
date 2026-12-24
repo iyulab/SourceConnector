@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SourceConnector/SourceConnector.csproj" />
+    <Project Path="src/SourceConnector.OData/SourceConnector.OData.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SourceConnector.Tests/SourceConnector.Tests.csproj" />
+    <Project Path="tests/SourceConnector.OData.Tests/SourceConnector.OData.Tests.csproj" />
+  </Folder>
+</Solution>

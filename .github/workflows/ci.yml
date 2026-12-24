@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes the run of the one before it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_NOLOGO: true
+
+jobs:
+  build:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Published text must not name something only an insider can look up. It needs no SDK, so it goes first.
+      - name: Internal token scan
+        uses: iyulab/dotnet-ci-actions/internal-token-scan@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          min-files: '20'
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore SourceConnector.slnx
+
+      - name: Build
+        run: dotnet build SourceConnector.slnx --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test --solution SourceConnector.slnx --no-build --configuration Release
+
+      - name: Check formatting
+        run: dotnet format SourceConnector.slnx --no-restore --verify-no-changes
+
+      - name: Check for vulnerable packages
+        uses: iyulab/dotnet-ci-actions/vulnerability-scan@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          project: SourceConnector.slnx
+
+      # What a consumer receives: the contents of each package, and whether the README's code compiles against them.
+      - name: Package consumer check
+        uses: iyulab/dotnet-ci-actions/package-consumer-check@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          project: SourceConnector.slnx
+          min-snippets: '2'

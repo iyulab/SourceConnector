@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>One read-only contract for the systems a business keeps its data in: sets, columns, conditions, keyset pages, followed changes and typed failures, whatever the source speaks.</Description>
+    <PackageTags>connector;integration;data-source;etl;ingestion;change-tracking</PackageTags>
+  </PropertyGroup>
+
+</Project>
