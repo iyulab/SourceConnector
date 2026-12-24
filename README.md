@@ -1,16 +1,17 @@
 # SourceConnector
 
-One read-only contract for the systems a business keeps its data in, whatever they speak: a protocol, a database, a commercial product's own
-interface. Code that reads business data is written once, against `ISource`, and a source is chosen by the package that speaks to it.
+Reads whole sets of records out of business systems from .NET: a read is complete or it fails, and is never cut short in silence. Today it reads
+OData 4 services.
 
-SourceConnector is a library, not a service. It runs in your process, keeps no copy and no state on disk, and never writes to a source.
+SourceConnector is a library, not a service. It runs in your process, keeps no copy and no state on disk, and asks a source for nothing but reads.
 
 | Package | Reads |
 |---|---|
 | `SourceConnector` | The contract, and accounts and requests for sources read over HTTP |
 | `SourceConnector.OData` | An OData 4 service, with change tracking where the service offers it |
 
-More sources are on their way: databases first, then commercial products. A package is listed here once it can be used.
+A source gets a package of its own when no library reads it well enough already. For a relational database that is seldom so: its ADO.NET driver, or a
+library such as linq2db over it, is the better start.
 
 ## Installing
 

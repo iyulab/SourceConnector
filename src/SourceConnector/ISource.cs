@@ -1,7 +1,7 @@
 namespace SourceConnector;
 
 /// <summary>
-/// A business system as one account reads it, whatever it speaks: an OData service, a database, a commercial product's own interface. It only reads.
+/// A business system as one account reads it, whatever it speaks. It only reads.
 /// What it gives has the same shape whatever the source: rows with a key, columns as JSON values, and the same kinds of failure. A source may be
 /// shared by reads that run at the same time.
 /// </summary>

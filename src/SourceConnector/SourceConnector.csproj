@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>One read-only contract for the systems a business keeps its data in: sets, columns, conditions, keyset pages, followed changes and typed failures, whatever the source speaks.</Description>
+    <Description>What the SourceConnector packages share: sets, columns, conditions, complete reads, followed changes, typed failures, and accounts for sources read over HTTP.</Description>
     <PackageTags>connector;integration;data-source;etl;ingestion;change-tracking</PackageTags>
   </PropertyGroup>
 
