@@ -120,7 +120,7 @@ internal sealed record ODataSet(string Name, IReadOnlyList<string> Key, IReadOnl
 internal sealed record ODataColumn(string Name, string Type, IReadOnlyList<string>? Members = null)
 {
     /// <summary>What the column holds, told apart as a reader has to.</summary>
-    public SourceType Kind => Members is not null ? SourceType.Text : Type switch
+    public SourceType Kind => Members is not null ? SourceType.Choice : Type switch
     {
         "Edm.String" => SourceType.Text,
         "Edm.Guid" => SourceType.Uuid,
@@ -128,13 +128,14 @@ internal sealed record ODataColumn(string Name, string Type, IReadOnlyList<strin
         "Edm.Decimal" or "Edm.Double" or "Edm.Single" => SourceType.Number,
         "Edm.Boolean" => SourceType.Boolean,
         "Edm.Date" => SourceType.Date,
+        "Edm.TimeOfDay" => SourceType.TimeOfDay,
         "Edm.DateTimeOffset" => SourceType.Timestamp,
         _ => SourceType.Other,
     };
 
     /// <summary>
-    /// <paramref name="value"/> as a filter compares it with this column, or null when it is no value of the column's type or no filter
-    /// compares the type (a structure, a collection, binary). Only what was read as such a value is written, so a value cannot add anything to the filter.
+    /// <paramref name="value"/> as a filter compares it with this column, or null when it is no value of the column's type, as none is where the
+    /// column is of the kind <see cref="SourceType.Other"/> (a structure, a collection, binary). Only what was read as such a value is written, so a value cannot add anything to the filter.
     /// </summary>
     public string? Literal(string value)
     {

@@ -35,9 +35,12 @@ public enum SourceComparison
 
     /// <summary>The value is somewhere in the text the column holds, letter case aside. Nothing in the value is a pattern.</summary>
     Contains,
+
+    /// <summary>The column holds nothing. The condition's value is not looked at.</summary>
+    Empty,
 }
 
-/// <summary>One thing a row has to meet. A row that holds nothing in the column meets none.</summary>
+/// <summary>One thing a row has to meet. A row that holds nothing in the column meets none but <see cref="SourceComparison.Empty"/>.</summary>
 /// <param name="Column">The column, by the source's own name.</param>
 /// <param name="Comparison">How it is compared.</param>
 /// <param name="Value">The value as text, the way the source gives it. It is written as a value of the column's type and cannot become more than that.</param>
@@ -55,4 +58,7 @@ public sealed record SourceCondition(string Column, SourceComparison Comparison,
 
     /// <summary>The text of the column has <paramref name="words"/> in it.</summary>
     public static SourceCondition Contains(string column, string words) => new(column, SourceComparison.Contains, words);
+
+    /// <summary>The column holds nothing.</summary>
+    public static SourceCondition Empty(string column) => new(column, SourceComparison.Empty, "");
 }

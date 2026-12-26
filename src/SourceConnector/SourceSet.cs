@@ -15,8 +15,11 @@ public sealed record SourceColumn(string Name, SourceType Type, string DeclaredT
 /// <summary>What a column holds, as far as a reader has to tell values apart.</summary>
 public enum SourceType
 {
-    /// <summary>Text, or one of a list of names.</summary>
+    /// <summary>Text.</summary>
     Text,
+
+    /// <summary>One of a list of names. It is compared as a whole: no words are looked for in it.</summary>
+    Choice,
 
     /// <summary>A UUID.</summary>
     Uuid,
@@ -33,9 +36,12 @@ public enum SourceType
     /// <summary>A date without a time.</summary>
     Date,
 
+    /// <summary>A time of day without a date.</summary>
+    TimeOfDay,
+
     /// <summary>A point in time.</summary>
     Timestamp,
 
-    /// <summary>Anything else: it can be given, but no condition compares it.</summary>
+    /// <summary>Anything else: it can be given, but no condition compares its value and no read is ordered by it.</summary>
     Other,
 }

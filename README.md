@@ -47,7 +47,22 @@ await foreach (var page in source.ReadAsync(read))
 }
 ```
 
-`ListSetsAsync` and `DescribeAsync` tell what a source has: its sets, and the key, the columns and the types of each.
+`Orders`, `Title` and the rest are the source's own names; the address is the service root, the one that `$metadata` is below. A service that asks for no
+account is read without one: leave `account` out.
+
+`ListSetsAsync` and `DescribeAsync` tell what a source has: its sets, and the key, the columns and the types of each. Both
+ask the source each time; `DescribeAsync` takes a `maxAge` for a caller that asks often.
+
+## Conditions
+
+| Condition | Rows it gives | Columns it takes |
+|---|---|---|
+| `Equal` | hold that value, to the letter | any but `Other` |
+| `AtLeast` | hold that value or a greater one, in the source's order | any but `Other` |
+| `Contains` | have those words in the text, letter case aside | `Text` |
+| `Empty` | hold nothing | any |
+
+`Other` is what `DescribeAsync` calls a structure, a collection or binary data. `Limit` ends a read after so many rows.
 
 ## Following what changes
 
@@ -96,9 +111,23 @@ included, fails the read past the first page; it is not read in part.
   another out of sight.
 - **A value is only a value.** What a condition compares with is written as a value of the column's type, or refused before anything is sent.
 - **`Equal` is to the letter,** also where the source compares without regard to case.
-- **Failures have a kind.** `Down`, `Refused`, `Limited`, `Unexpected`, `Undeclared`, `ValueDoesNotFit` and `PositionLost` mean the same for every
-  source. Messages hold neither credentials nor values of rows.
+- **Failures have a kind,** which means the same for every source. Messages hold neither credentials nor values of rows.
 - **A refused account is left alone for a while,** so that retries do not lock it at the source.
+
+## When a read fails
+
+`SourceFailureException` says why in `Kind`, what it is about in `Subject`, and how long to leave the source alone in `RetryAfter` when that is known.
+
+| `Kind` | What happened | What helps |
+|---|---|---|
+| `Down` | The source did not answer, broke off, or says it is broken | Ask again later |
+| `Limited` | It asked for fewer requests | Wait for `RetryAfter` |
+| `Refused` | It does not let the account in, or not to this set | Change the account or its rights |
+| `Undeclared` | It has no such set or column | Change the name |
+| `ValueDoesNotFit` | The value is none of the column's type | Ask with another value |
+| `NotComparable` | The column cannot be compared or ordered that way, whatever the value | Name another column |
+| `PositionLost` | It no longer reads changes from that position | Read the set whole again |
+| `Unexpected` | Its answer is not understood, so nothing is concluded from it | Look at the source: it may not be an OData 4 service, or not do what is asked |
 
 ## Developing
 

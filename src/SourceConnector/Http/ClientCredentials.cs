@@ -72,7 +72,7 @@ public sealed class ClientCredentials(
         {
             ["grant_type"] = "client_credentials",
             ["client_id"] = clientId,
-            ["client_secret"] = await secret(limit.Token).ConfigureAwait(false),
+            ["client_secret"] = RefusedAccount.Given(await secret(limit.Token).ConfigureAwait(false)),
         };
         if (scope is not null)
         {

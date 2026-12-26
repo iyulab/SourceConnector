@@ -29,7 +29,7 @@ public abstract class HttpAccount
 
     /// <summary>A token that was given beforehand, an API key say, sent with every request.</summary>
     public static HttpAccount Bearer(SecretProvider token, RefusalRest? rest = null, TimeProvider? time = null) =>
-        new FixedAccount(token, secret => new AuthenticationHeaderValue("Bearer", secret), rest, time);
+        new FixedAccount(token, secret => new AuthenticationHeaderValue("Bearer", RefusedAccount.Given(secret)), rest, time);
 
     private sealed class FixedAccount(SecretProvider secret, Func<string, AuthenticationHeaderValue> write, RefusalRest? rest, TimeProvider? time) : HttpAccount
     {

@@ -58,6 +58,34 @@ public sealed class ODataModelTests
     }
 
     [Theory]
+    [InlineData("Edm.String", "a")]
+    [InlineData("Edm.Guid", "6f9619ff-8b86-d011-b42d-00cf4fc964ff")]
+    [InlineData("Edm.Byte", "1")]
+    [InlineData("Edm.SByte", "1")]
+    [InlineData("Edm.Int16", "1")]
+    [InlineData("Edm.Int32", "1")]
+    [InlineData("Edm.Int64", "1")]
+    [InlineData("Edm.Decimal", "1")]
+    [InlineData("Edm.Double", "1")]
+    [InlineData("Edm.Single", "1")]
+    [InlineData("Edm.Boolean", "true")]
+    [InlineData("Edm.Date", "2026-01-01")]
+    [InlineData("Edm.TimeOfDay", "08:30:00")]
+    [InlineData("Edm.DateTimeOffset", "2026-01-01T00:00:00Z")]
+    [InlineData("Edm.Binary", null)]
+    [InlineData("Edm.Duration", null)]
+    [InlineData("Edm.Stream", null)]
+    [InlineData("Collection(Edm.String)", null)]
+    [InlineData("Model.Address", null)]
+    public void A_type_is_told_as_other_exactly_when_no_value_of_it_is_compared(string type, string? value)
+    {
+        var column = new ODataColumn("c", type);
+
+        Assert.Equal(value is null, column.Kind == SourceType.Other);
+        Assert.Equal(value is null, column.Literal(value ?? "1") is null);
+    }
+
+    [Theory]
     [InlineData("Edm.String", "a' or 'b", "'a'' or ''b'")]
     [InlineData("Edm.Guid", "6F9619FF-8B86-D011-B42D-00CF4FC964FF", "6f9619ff-8b86-d011-b42d-00cf4fc964ff")]
     [InlineData("Edm.Guid", "1 or 1 eq 1", null)]

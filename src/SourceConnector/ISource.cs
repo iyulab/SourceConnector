@@ -17,9 +17,15 @@ public interface ISource
     /// <summary>The sets the source says it has, or null when it does not list them to this account.</summary>
     Task<IReadOnlyList<string>?> ListSetsAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>The key and the columns of one set, asked of the source now.</summary>
+    /// <summary>The key and the columns of one set.</summary>
+    /// <param name="setName">The set, by the source's own name.</param>
+    /// <param name="maxAge">
+    /// How long ago the source may have said it, for a caller that asks often; by default it is asked now. A set that what is known does not hold is
+    /// asked for all the same.
+    /// </param>
+    /// <param name="cancellationToken">Ends the wait for the answer.</param>
     /// <exception cref="SourceFailureException"><see cref="SourceFailureKind.Undeclared"/> when the source has no such set.</exception>
-    Task<SourceSet> DescribeAsync(string setName, CancellationToken cancellationToken = default);
+    Task<SourceSet> DescribeAsync(string setName, TimeSpan maxAge = default, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The rows <paramref name="read"/> asks for, each once, a page at a time. An enumeration that ends without throwing is complete; what came

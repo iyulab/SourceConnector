@@ -53,10 +53,18 @@ public sealed class ODataSource : IFollowedSource
         (await ReadModelAsync(cancellationToken).ConfigureAwait(false)).Sets;
 
     /// <inheritdoc />
-    public async Task<SourceSet> DescribeAsync(string setName, CancellationToken cancellationToken = default)
+    public async Task<SourceSet> DescribeAsync(string setName, TimeSpan maxAge = default, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(setName);
-        var found = (await ReadModelAsync(cancellationToken).ConfigureAwait(false)).Set(setName) ?? throw NoSet(setName);
+        (ODataModel Model, DateTimeOffset ReadAt)? believed;
+        lock (gate)
+        {
+            believed = known;
+        }
+
+        var found = (believed is { } b && time.GetUtcNow() - b.ReadAt < maxAge ? b.Model.Set(setName) : null)
+            ?? (await ReadModelAsync(cancellationToken).ConfigureAwait(false)).Set(setName)
+            ?? throw NoSet(setName);
         return new SourceSet(found.Name, found.Key, found.Columns.ToDictionary(c => c.Key, c => new SourceColumn(c.Key, c.Value.Kind, c.Value.Type), StringComparer.Ordinal));
     }
 
@@ -130,7 +138,8 @@ public sealed class ODataSource : IFollowedSource
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(column);
         var asked = await AskAsync(new SourceRead(setName, [column]) { Where = where ?? [] }, cancellationToken).ConfigureAwait(false);
-        var filter = string.Join(" and ", asked.Conditions.Prepend($"{column} ne null"));
+        RequireComparable(asked.Set, column);
+        var filter = string.Join(" and ", asked.Conditions.Append($"{column} ne null"));
         var (rows, answeredAt) = await ReadRowsAsync(setName, Query([column], filter, $"{column} desc", 1), cancellationToken).ConfigureAwait(false);
         return new SourceNewest(rows.Rows.Count == 0 ? null : SourceRow.TextOf(Value(rows.Rows[0], setName, column)), answeredAt);
     }
@@ -153,9 +162,25 @@ public sealed class ODataSource : IFollowedSource
 
         var set = await SetAsync(read.Set, [.. read.Columns, .. read.Key ?? [], .. read.Where.Select(w => w.Column)], cancellationToken).ConfigureAwait(false);
         var key = read.Key is { Count: > 0 } named ? named : set.Key;
-        return key.Count == 0
-            ? throw new SourceFailureException(SourceFailureKind.Undeclared, $"The source declares no key for '{read.Set}', so its rows cannot be told apart.") { Subject = read.Set }
-            : new Asked(read, set, key, [.. read.Where.Select(w => Condition(set, w))]);
+        if (key.Count == 0)
+        {
+            throw new SourceFailureException(SourceFailureKind.Undeclared, $"The source declares no key for '{read.Set}', so its rows cannot be told apart.") { Subject = read.Set };
+        }
+
+        foreach (var column in key)
+        {
+            RequireComparable(set, column);
+        }
+
+        return new Asked(read, set, key, [.. read.Where.Select(w => Condition(set, w))]);
+    }
+
+    private static void RequireComparable(ODataSet set, string column)
+    {
+        if (set.Columns.TryGetValue(column, out var found) && found.Kind == SourceType.Other)
+        {
+            throw new SourceFailureException(SourceFailureKind.NotComparable, $"The column '{column}' of '{set.Name}' is of the type '{found.Type}', which is neither compared nor ordered by.") { Subject = column };
+        }
     }
 
     private static void RequireWhole(SourceRead read)
@@ -169,13 +194,19 @@ public sealed class ODataSource : IFollowedSource
     private static string Condition(ODataSet set, SourceCondition condition)
     {
         var column = set.Columns[condition.Column];
+        if (condition.Comparison == SourceComparison.Empty)
+        {
+            return $"{column.Name} eq null";
+        }
+
         if (condition.Comparison == SourceComparison.Contains)
         {
             return column.Type == "Edm.String"
                 ? $"contains(tolower({column.Name}),{column.Literal(condition.Value.ToLowerInvariant())})"
-                : throw new SourceFailureException(SourceFailureKind.ValueDoesNotFit, $"The column '{column.Name}' of '{set.Name}' does not hold text, and words are looked for in text only.") { Subject = column.Name };
+                : throw new SourceFailureException(SourceFailureKind.NotComparable, $"The column '{column.Name}' of '{set.Name}' does not hold text, and words are looked for in text only.") { Subject = column.Name };
         }
 
+        RequireComparable(set, column.Name);
         var literal = column.Literal(condition.Value)
             ?? throw new SourceFailureException(SourceFailureKind.ValueDoesNotFit, $"The column '{column.Name}' of '{set.Name}' is of the type '{column.Type}', and the value it is to be compared with is not.") { Subject = column.Name };
         return $"{column.Name} {(condition.Comparison == SourceComparison.Equal ? "eq" : "ge")} {literal}";
@@ -191,14 +222,17 @@ public sealed class ODataSource : IFollowedSource
         string[] order = [.. asked.Key.Concat(set.Key).Distinct(StringComparer.Ordinal)];
         string[] columns = [.. order.Concat(read.Columns).Concat(read.Where.Select(w => w.Column)).Distinct(StringComparer.Ordinal)];
 
-        // the set's own key is never empty, so that condition is left out there
-        var named = asked.Key.Except(set.Key, StringComparer.Ordinal).Select(k => $"{k} ne null").ToList();
-        var looksUp = read.Where.Any(w => w.Comparison is not SourceComparison.AtLeast);
+        // the set's own key is never empty, and a column that is compared with a value is not either: the condition is left out there
+        var named = asked.Key.Except(set.Key, StringComparer.Ordinal)
+            .Except(read.Where.Where(w => w.Comparison is not SourceComparison.Empty).Select(w => w.Column), StringComparer.Ordinal)
+            .Select(k => $"{k} ne null").ToList();
+        var looksUp = read.Where.Any(w => w.Comparison is SourceComparison.Equal or SourceComparison.Contains);
         var seen = new HashSet<SourceKey>();
         var given = 0;
         for (string? after = null; ;)
         {
-            var top = Math.Min(pageSize, looksUp ? pageSize : read.Limit - given ?? pageSize);
+            // what a look-up finds may not all be meant to the letter: when the first page falls short, whole ones follow
+            var top = looksUp && after is not null ? pageSize : Math.Min(pageSize, read.Limit - given ?? pageSize);
             var filter = string.Join(" and ", asked.Conditions.Concat(named).Append(after).OfType<string>());
             var askedAt = time.GetUtcNow();
             var (answer, answeredAt) = await ReadRowsAsync(read.Set, Query(columns, filter, string.Join(',', order), top), cancellationToken).ConfigureAwait(false);
@@ -244,6 +278,7 @@ public sealed class ODataSource : IFollowedSource
     {
         SourceComparison.Equal => SourceRow.TextOf(Value(row, set, condition.Column)) == condition.Value,
         SourceComparison.Contains => SourceRow.TextOf(Value(row, set, condition.Column))?.Contains(condition.Value, StringComparison.OrdinalIgnoreCase) == true,
+        SourceComparison.Empty => SourceRow.TextOf(Value(row, set, condition.Column)) is null,
         _ => true,
     };
 

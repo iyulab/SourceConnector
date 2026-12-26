@@ -149,16 +149,53 @@ public sealed class ODataSourceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Priority", SourceComparison.Equal, "1 or 1 eq 1")]
-    [InlineData("Priority", SourceComparison.Contains, "1")]
-    [InlineData("Status", SourceComparison.Equal, "lost")]
-    [InlineData("Tags", SourceComparison.Equal, "a")]
-    public async Task A_value_that_does_not_fit_its_column_is_never_sent(string column, SourceComparison comparison, string value)
+    [InlineData("Priority", SourceComparison.Equal, "1 or 1 eq 1", SourceFailureKind.ValueDoesNotFit)]
+    [InlineData("Status", SourceComparison.Equal, "lost", SourceFailureKind.ValueDoesNotFit)]
+    [InlineData("Priority", SourceComparison.Contains, "1", SourceFailureKind.NotComparable)]
+    [InlineData("Status", SourceComparison.Contains, "lost", SourceFailureKind.NotComparable)]
+    [InlineData("Tags", SourceComparison.Equal, "a", SourceFailureKind.NotComparable)]
+    [InlineData("Tags", SourceComparison.AtLeast, "a", SourceFailureKind.NotComparable)]
+    public async Task A_value_that_does_not_fit_is_told_from_a_column_no_value_fits_and_neither_is_sent(
+        string column, SourceComparison comparison, string value, SourceFailureKind kind)
     {
         var failure = await Assert.ThrowsAsync<SourceFailureException>(() => KeysAsync(Source().ReadAsync(Orders with { Where = [new(column, comparison, value)] }, Cancel)));
 
-        Assert.Equal((SourceFailureKind.ValueDoesNotFit, column), (failure.Kind, failure.Subject));
+        Assert.Equal((kind, column), (failure.Kind, failure.Subject));
         Assert.Equal(["/odata/$metadata"], service.Requests);
+    }
+
+    [Fact]
+    public async Task A_column_that_cannot_be_ordered_by_neither_keys_a_read_nor_has_a_newest_value()
+    {
+        var keyed = await Assert.ThrowsAsync<SourceFailureException>(() => KeysAsync(Source().ReadAsync(Orders with { Key = ["Tags"] }, Cancel)));
+        var newest = await Assert.ThrowsAsync<SourceFailureException>(() => Source().ReadNewestAsync("Orders", "Tags", cancellationToken: Cancel));
+
+        Assert.All([keyed, newest], f => Assert.Equal((SourceFailureKind.NotComparable, "Tags"), (f.Kind, f.Subject)));
+        Assert.All(service.Requests, r => Assert.Equal("/odata/$metadata", r));
+    }
+
+    [Fact]
+    public async Task Rows_that_hold_nothing_in_a_column_are_found()
+    {
+        Fill(3);
+        service.Orders.Put("k8", "no stamp");
+        service.Orders.Put("k9", "no stamp");
+
+        Assert.Equal(["k8", "k9"], await KeysAsync(Source(pageSize: 1).ReadAsync(Orders with { Where = [SourceCondition.Empty("UpdatedAt")] }, Cancel)));
+        Assert.Equal(["k8"], await KeysAsync(Source().ReadAsync(Orders with { Where = [SourceCondition.Empty("UpdatedAt")], Limit = 1 }, Cancel)));
+        Assert.Contains("$top=1&", service.Requests[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_look_up_with_a_limit_asks_for_no_more_than_that_and_goes_on_by_whole_pages_when_not_all_was_meant()
+    {
+        service.Orders.Put("k1", "ABC");
+        service.Orders.Put("k2", "abc");
+        service.Orders.Put("k3", "abc");
+        service.Loose = true;
+
+        Assert.Equal(["k2", "k3"], await KeysAsync(Source(pageSize: 5).ReadAsync(Orders with { Where = [SourceCondition.Equal("Title", "abc")], Limit = 2 }, Cancel)));
+        Assert.Equal(["2", "5"], service.Requests.Where(r => r.Contains("$top=", StringComparison.Ordinal)).Select(r => r.Split("$top=")[1].Split('&')[0]));
     }
 
     [Theory]
@@ -259,7 +296,7 @@ public sealed class ODataSourceTests : IDisposable
     {
         var source = Source(account: Token());
 
-        await Task.WhenAll(Enumerable.Range(0, 11).Select(_ => Assert.ThrowsAsync<SourceFailureException>(() => source.DescribeAsync("Orders", Cancel))));
+        await Task.WhenAll(Enumerable.Range(0, 11).Select(_ => Assert.ThrowsAsync<SourceFailureException>(() => source.DescribeAsync("Orders", cancellationToken: Cancel))));
 
         Assert.Equal(["/token"], service.Requests);
     }
@@ -282,15 +319,36 @@ public sealed class ODataSourceTests : IDisposable
     {
         var source = Source();
 
-        var set = await source.DescribeAsync("Orders", Cancel);
+        var set = await source.DescribeAsync("Orders", cancellationToken: Cancel);
 
         Assert.Equal(["Lines", "Orders"], await source.ListSetsAsync(Cancel));
         Assert.Equal(["Id"], set.Key);
-        Assert.Equal(["Order", "No"], (await source.DescribeAsync("Lines", Cancel)).Key);
+        Assert.Equal(["Order", "No"], (await source.DescribeAsync("Lines", cancellationToken: Cancel)).Key);
         Assert.Equal(new SourceColumn("UpdatedAt", SourceType.Timestamp, "Edm.DateTimeOffset"), set.Columns["UpdatedAt"]);
         Assert.Equal(
-            [SourceType.Text, SourceType.WholeNumber, SourceType.Text, SourceType.Other],
+            [SourceType.Text, SourceType.WholeNumber, SourceType.Choice, SourceType.Other],
             new[] { "Title", "Priority", "Status", "Tags" }.Select(c => set.Columns[c].Type));
+    }
+
+    [Fact]
+    public async Task A_description_is_asked_for_now_unless_an_older_one_will_do()
+    {
+        var clock = new Clock();
+        var source = new ODataSource(http, new Uri(FakeODataService.Root), time: clock);
+        var minute = TimeSpan.FromMinutes(1);
+
+        await source.DescribeAsync("Orders", minute, Cancel);
+        clock.Now += TimeSpan.FromSeconds(59);
+        await source.DescribeAsync("Orders", minute, Cancel);
+        Assert.Single(service.Requests);
+
+        await source.DescribeAsync("Orders", cancellationToken: Cancel);
+        clock.Now += minute;
+        await source.DescribeAsync("Orders", minute, Cancel);
+        Assert.Equal(3, service.Requests.Count);
+
+        await Assert.ThrowsAsync<SourceFailureException>(() => source.DescribeAsync("Lost", minute, Cancel));
+        Assert.Equal(4, service.Requests.Count);
     }
 
     [Theory]

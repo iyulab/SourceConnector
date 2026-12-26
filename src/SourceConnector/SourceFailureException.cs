@@ -20,8 +20,11 @@ public enum SourceFailureKind
     /// <summary>The source has no such set or column.</summary>
     Undeclared,
 
-    /// <summary>A condition's value is no value of its column's type, or the column cannot be compared that way. Nothing was read.</summary>
+    /// <summary>A condition's value is no value of its column's type; another value may do. Nothing was read.</summary>
     ValueDoesNotFit,
+
+    /// <summary>The column is of a type that cannot be compared or ordered that way, whatever the value: another column has to be named. Nothing was read.</summary>
+    NotComparable,
 
     /// <summary>The source no longer reads changes from a position it gave.</summary>
     PositionLost,

@@ -12,6 +12,11 @@ internal sealed class RefusedAccount(RefusalRest? rest, TimeProvider? time)
     private DateTimeOffset until;
     private int refusals;
 
+    /// <summary>A secret that is one: an empty one is a mistake on this side, and presenting it would be a failed sign-in at the source.</summary>
+    public static string Given(string secret) => string.IsNullOrEmpty(secret)
+        ? throw new SourceFailureException(SourceFailureKind.Refused, "The account's secret is empty, so it was not presented.")
+        : secret;
+
     public void ThrowIfResting()
     {
         lock (gate)

@@ -119,6 +119,20 @@ public sealed class HttpAccountTests : IDisposable
         Assert.NotNull(await account.AuthorizeAsync(null, Cancel));
     }
 
+    [Fact]
+    public async Task An_empty_secret_is_not_presented_and_the_account_does_not_rest_for_it()
+    {
+        var secret = "";
+        var account = new ClientCredentials(http, new Uri("http://localhost/token"), "id", _ => ValueTask.FromResult(secret), time: clock);
+
+        await RefusedAsync(account, null);
+        await RefusedAsync(HttpAccount.Bearer(_ => ValueTask.FromResult("")), null);
+        Assert.Empty(endpoint.Asked);
+
+        secret = "s&cret";
+        Assert.NotNull(await account.AuthorizeAsync(null, Cancel));
+    }
+
     private static async Task<SourceFailureException> RefusedAsync(
         HttpAccount account, System.Net.Http.Headers.AuthenticationHeaderValue? sent, SourceFailureKind kind = SourceFailureKind.Refused)
     {
