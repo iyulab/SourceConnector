@@ -1,0 +1,93 @@
+name: Release to NuGet
+
+# Publishes the packages at the version in Directory.Build.props when that version is tagged (v0.1.0): a push to a branch publishes nothing.
+#
+# This repository holds no NuGet credential. The pack job uploads the packages as the artifact `nuget-packages`, and the publish job asks the
+# organization's central workflow (iyulab/nuget-publish) to push them. Its allowlist names this repository and this file.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-nuget
+  cancel-in-progress: false
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_NOLOGO: true
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Internal token scan
+        uses: iyulab/dotnet-ci-actions/internal-token-scan@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          min-files: '20'
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore SourceConnector.slnx
+
+      # A published version stays: the tag, the packages and the changelog have to say the same one.
+      - name: Check that the tag is the version
+        run: |
+          version="$(dotnet msbuild src/SourceConnector/SourceConnector.csproj -getProperty:Version)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, and Directory.Build.props says $version."
+            exit 1
+          fi
+          if ! grep -qE "^## ${version//./\\.}( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $version."
+            exit 1
+          fi
+
+      - name: Build
+        run: dotnet build SourceConnector.slnx --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test --solution SourceConnector.slnx --no-build --configuration Release
+
+      - name: Check for vulnerable packages
+        uses: iyulab/dotnet-ci-actions/vulnerability-scan@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          project: SourceConnector.slnx
+
+      - name: Package consumer check
+        uses: iyulab/dotnet-ci-actions/package-consumer-check@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          project: SourceConnector.slnx
+          min-snippets: '2'
+
+      - name: Pack
+        run: dotnet pack SourceConnector.slnx --configuration Release --no-build --output nupkgs
+
+      # Only packages and their symbol packages: the central workflow refuses any other file.
+      - name: Upload the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: |
+            nupkgs/*.nupkg
+            nupkgs/*.snupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: pack
+    uses: iyulab/nuget-publish/.github/workflows/request.yml@7ee6ab6d3b22152714e9318c5c79ba4ab44854ff # main, 2026-12-17
+    permissions: {}
+    secrets: inherit
