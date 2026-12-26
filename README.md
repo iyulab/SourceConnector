@@ -113,6 +113,9 @@ A service that gives fewer rows than it was asked for, though there are more, ha
 of a whole set or of all rows from a value on does not rely on it: it goes on until a page is empty. A look-up, a read with `Equal` or `Contains`, does
 rely on it, and saves that last request.
 
+A service answers `403` when the account may not read one set, as HTTP wants: that read fails, and the others go on. `401` says that the account itself
+is not let in. After one new token, where the account has them, every read with that account is then left alone for a while, whatever set it is of.
+
 ## What a source promises
 
 - **A read that ends is complete,** from a service that answers as the section above says. Anything that keeps rows from being read is a `SourceFailureException`, never a shorter answer.
