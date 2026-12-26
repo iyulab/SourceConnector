@@ -23,6 +23,9 @@ public sealed class ClientCredentials(
     /// <summary>The longest a token is waited for, whatever the client's own limit.</summary>
     private static readonly TimeSpan LongestAsk = TimeSpan.FromSeconds(100);
 
+    /// <summary>A token that replaced a refused one and is refused within this time was never let in; later, it was withdrawn like any other.</summary>
+    private static readonly TimeSpan SoonAfter = TimeSpan.FromSeconds(30);
+
     private readonly RefusedAccount resting = new(rest, time);
 
     // apart from the above: a token endpoint that goes on giving tokens says nothing of whether the source takes them
@@ -30,6 +33,12 @@ public sealed class ClientCredentials(
     private readonly TimeProvider time = time ?? TimeProvider.System;
     private readonly Lock gate = new();
     private Task<(AuthenticationHeaderValue Token, DateTimeOffset RenewAt)>? asking;
+
+    /// <summary>The token given up because the source refused it, until another is asked for.</summary>
+    private AuthenticationHeaderValue? givenUp;
+
+    /// <summary>The last token that took the place of a refused one, and when it did.</summary>
+    private (AuthenticationHeaderValue Token, DateTimeOffset At)? replacement;
 
     /// <inheritdoc />
     public override async ValueTask<AuthenticationHeaderValue> AuthorizeAsync(AuthenticationHeaderValue? refused, CancellationToken cancellationToken)
@@ -39,13 +48,20 @@ public sealed class ClientCredentials(
             Task<(AuthenticationHeaderValue Token, DateTimeOffset RenewAt)> asked;
             lock (gate)
             {
+                // whoever is the first to say so: a read that began late got this one as its first, and would ask for one more
+                if (refused is not null && replacement is { } last && last.Token.Equals(refused) && time.GetUtcNow() - last.At < SoonAfter)
+                {
+                    throw Refuse(refused);
+                }
+
                 if (asking is null or { IsFaulted: true } or { IsCanceled: true })
                 {
                     resting.ThrowIfResting();
                     turnedAway.ThrowIfResting();
 
                     // everybody who needs the token waits for this one request, so it is nobody's to cancel
-                    asking = AskAsync(refused);
+                    asking = AskAsync(givenUp ?? refused);
+                    givenUp = null;
                 }
 
                 asked = asking;
@@ -62,6 +78,7 @@ public sealed class ClientCredentials(
                 if (ReferenceEquals(asking, asked))
                 {
                     asking = null;
+                    givenUp = token.Equals(refused) ? token : null;
                 }
             }
         }
@@ -130,9 +147,20 @@ public sealed class ClientCredentials(
                 : TimeSpan.FromMinutes(5);
             resting.LetIn();
             var credential = new AuthenticationHeaderValue("Bearer", token);
-            return credential.Equals(refused)
-                ? throw turnedAway.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null)
-                : (credential, askedAt + (lifetime > RenewBefore * 2 ? lifetime - RenewBefore : lifetime / 2));
+            if (credential.Equals(refused))
+            {
+                throw turnedAway.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null);
+            }
+
+            if (refused is not null)
+            {
+                lock (gate)
+                {
+                    replacement = (credential, time.GetUtcNow());
+                }
+            }
+
+            return (credential, askedAt + (lifetime > RenewBefore * 2 ? lifetime - RenewBefore : lifetime / 2));
         }
     }
 }

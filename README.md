@@ -1,7 +1,7 @@
 # SourceConnector
 
-Reads whole sets of records out of business systems from .NET: a read is complete or it fails, and is never cut short in silence. Today it reads
-OData 4 services.
+Reads whole sets of records out of business systems from .NET: a read is complete or it fails. Today it reads OData 4 services;
+what a complete read asks of one is said [below](#what-an-odata-service-has-to-answer).
 
 SourceConnector is a library, not a service. It runs in your process, keeps no copy and no state on disk, and asks a source for nothing but reads.
 
@@ -121,7 +121,8 @@ rely on it, and saves that last request.
 - **A value is only a value.** What a condition compares with is written as a value of the column's type, or refused before anything is sent.
 - **`Equal` is to the letter,** also where the source compares without regard to case.
 - **Failures have a kind,** which means the same for every source. Messages hold neither credentials nor values of rows.
-- **A refused account is left alone for a while,** so that retries do not lock it at the source.
+- **A refused account is left alone for a while,** so that retries do not lock it at the source. Reads that begin at the same moment may each present a
+  password or a key once before the first refusal is known.
 
 ## When a read fails
 

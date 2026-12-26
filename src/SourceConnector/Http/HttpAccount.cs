@@ -57,8 +57,8 @@ public abstract class HttpAccount
 }
 
 /// <summary>
-/// How long an account that was refused is not presented again: <paramref name="First"/>, doubled for every further refusal in a row, up to
-/// <paramref name="Longest"/>.
+/// How long an account that was refused is not presented again: <paramref name="First"/>, doubled for every further refusal, up to
+/// <paramref name="Longest"/>. After as long as <paramref name="Longest"/> without one it begins anew.
 /// </summary>
 public sealed record RefusalRest(TimeSpan First, TimeSpan Longest)
 {

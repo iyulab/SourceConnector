@@ -88,6 +88,32 @@ public sealed class HttpAccountTests : IDisposable
         Assert.Equal(["t2"], next.Select(t => t.Parameter).Distinct());
     }
 
+    [Fact]
+    public async Task A_token_that_replaced_a_refused_one_and_is_refused_at_once_is_not_replaced_again()
+    {
+        var account = Token();
+        var second = await account.AuthorizeAsync(await account.AuthorizeAsync(null, Cancel), Cancel);
+
+        // a read that began late has the second token as its first, and is the first to hear that it is refused
+        Assert.Equal(second, await account.AuthorizeAsync(null, Cancel));
+        Assert.Equal(TimeSpan.FromSeconds(30), (await RefusedAsync(account, second)).RetryAfter);
+        Assert.Equal(2, endpoint.Asked.Count);
+
+        clock.Now += TimeSpan.FromSeconds(30);
+        Assert.Equal("t3", (await account.AuthorizeAsync(null, Cancel)).Parameter);
+    }
+
+    [Fact]
+    public async Task A_token_that_replaced_a_refused_one_and_is_withdrawn_later_is_replaced()
+    {
+        var account = Token();
+        var second = await account.AuthorizeAsync(await account.AuthorizeAsync(null, Cancel), Cancel);
+
+        clock.Now += TimeSpan.FromMinutes(5);
+
+        Assert.Equal("t3", (await account.AuthorizeAsync(second, Cancel)).Parameter);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("api://source/.default")]
