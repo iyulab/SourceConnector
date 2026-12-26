@@ -129,7 +129,8 @@ internal sealed class FakeODataService : HttpMessageHandler
         ("UpdatedAt", "Edm.DateTimeOffset"),
         ("Priority", "Edm.Int32"),
         ("Status", "Model.OrderStatus"),
-        ("Tags", "Collection(Edm.String)"));
+        ("Tags", "Collection(Edm.String)"),
+        ("Urgent", "Edm.Boolean"));
 
     private HttpResponseMessage Answer(HttpRequestMessage request)
     {

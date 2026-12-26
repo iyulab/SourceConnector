@@ -18,6 +18,7 @@ public sealed class ODataModelTests
               <Property Name="Status" Type="M.Status" />
               <Property Name="Code" Type="Model.Code" />
               <Property Name="Tags" Type="Collection(Edm.String)" />
+              <Property Name="Photo" Type="Edm.Stream" />
             </EntityType>
             <EntityType Name="Stray" BaseType="Other.Missing" />
             <EntityContainer Name="Container">
@@ -26,6 +27,9 @@ public sealed class ODataModelTests
           </Schema>
         </edmx:DataServices></edmx:Edmx>
         """;
+
+    [Fact]
+    public void A_stream_is_no_column_since_no_row_holds_it() => Assert.DoesNotContain("Photo", Model().Set("Orders")!.Columns.Keys);
 
     private static ODataModel Model(string document = Document) => ODataModel.Read(new MemoryStream(Encoding.UTF8.GetBytes(document)));
 

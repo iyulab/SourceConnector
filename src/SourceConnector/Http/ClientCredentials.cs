@@ -24,6 +24,9 @@ public sealed class ClientCredentials(
     private static readonly TimeSpan LongestAsk = TimeSpan.FromSeconds(100);
 
     private readonly RefusedAccount resting = new(rest, time);
+
+    // apart from the above: a token endpoint that goes on giving tokens says nothing of whether the source takes them
+    private readonly RefusedAccount turnedAway = new(rest, time);
     private readonly TimeProvider time = time ?? TimeProvider.System;
     private readonly Lock gate = new();
     private Task<(AuthenticationHeaderValue Token, DateTimeOffset RenewAt)>? asking;
@@ -39,9 +42,10 @@ public sealed class ClientCredentials(
                 if (asking is null or { IsFaulted: true } or { IsCanceled: true })
                 {
                     resting.ThrowIfResting();
+                    turnedAway.ThrowIfResting();
 
                     // everybody who needs the token waits for this one request, so it is nobody's to cancel
-                    asking = AskAsync();
+                    asking = AskAsync(refused);
                 }
 
                 asked = asking;
@@ -63,7 +67,18 @@ public sealed class ClientCredentials(
         }
     }
 
-    private async Task<(AuthenticationHeaderValue, DateTimeOffset)> AskAsync()
+    /// <inheritdoc />
+    public override SourceFailureException Refuse(AuthenticationHeaderValue credential)
+    {
+        lock (gate)
+        {
+            asking = null;
+            return turnedAway.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null);
+        }
+    }
+
+    /// <summary>Asks for a token. The one the source has just refused is none, though the token endpoint gives it again: asking on would not end.</summary>
+    private async Task<(AuthenticationHeaderValue, DateTimeOffset)> AskAsync(AuthenticationHeaderValue? refused)
     {
         // off the lock the caller holds, before anything that may take time
         await Task.Yield();
@@ -114,7 +129,10 @@ public sealed class ClientCredentials(
                 ? TimeSpan.FromSeconds(s)
                 : TimeSpan.FromMinutes(5);
             resting.LetIn();
-            return (new AuthenticationHeaderValue("Bearer", token), askedAt + (lifetime > RenewBefore * 2 ? lifetime - RenewBefore : lifetime / 2));
+            var credential = new AuthenticationHeaderValue("Bearer", token);
+            return credential.Equals(refused)
+                ? throw turnedAway.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null)
+                : (credential, askedAt + (lifetime > RenewBefore * 2 ? lifetime - RenewBefore : lifetime / 2));
         }
     }
 }

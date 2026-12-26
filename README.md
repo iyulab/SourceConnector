@@ -50,6 +50,8 @@ await foreach (var page in source.ReadAsync(read))
 `Orders`, `Title` and the rest are the source's own names; the address is the service root, the one that `$metadata` is below. A service that asks for no
 account is read without one: leave `account` out.
 
+500 rows are asked for at a time. A service that allows fewer answers `400` to every read: give `ODataSource` a smaller `pageSize`.
+
 `ListSetsAsync` and `DescribeAsync` tell what a source has: its sets, and the key, the columns and the types of each. Both
 ask the source each time; `DescribeAsync` takes a `maxAge` for a caller that asks often.
 
@@ -58,11 +60,11 @@ ask the source each time; `DescribeAsync` takes a `maxAge` for a caller that ask
 | Condition | Rows it gives | Columns it takes |
 |---|---|---|
 | `Equal` | hold that value, to the letter | any but `Other` |
-| `AtLeast` | hold that value or a greater one, in the source's order | any but `Other` |
+| `AtLeast` | hold that value or a greater one, in the source's order | any but `Other` and `Boolean` |
 | `Contains` | have those words in the text, letter case aside | `Text` |
 | `Empty` | hold nothing | any |
 
-`Other` is what `DescribeAsync` calls a structure, a collection or binary data. `Limit` ends a read after so many rows.
+`Other` is what `DescribeAsync` calls a structure, a collection, binary data, a duration or a place. `Limit` ends a read after so many rows.
 
 ## Following what changes
 
@@ -107,9 +109,13 @@ standard has no word for it. For other services it is null, and `AskedAt`, the t
 The reads use `$select`, `$filter`, `$orderby` and `$top`, and page with `gt` on the key. A service that does not compare its key that way, text keys
 included, fails the read past the first page; it is not read in part.
 
+A service that gives fewer rows than it was asked for, though there are more, has to say so with a link to the next page, as the standard wants. A read
+of a whole set or of all rows from a value on does not rely on it: it goes on until a page is empty. A look-up, a read with `Equal` or `Contains`, does
+rely on it, and saves that last request.
+
 ## What a source promises
 
-- **A read that ends is complete.** Anything that keeps rows from being read is a `SourceFailureException`, never a shorter answer.
+- **A read that ends is complete,** from a service that answers as the section above says. Anything that keeps rows from being read is a `SourceFailureException`, never a shorter answer.
 - **Rows do not hide one another.** Pages go on from the last key and not from a number of rows, so a row deleted meanwhile does not push
   another out of sight.
 - **A value is only a value.** What a condition compares with is written as a value of the column's type, or refused before anything is sent.
@@ -130,7 +136,7 @@ included, fails the read past the first page; it is not read in part.
 | `ValueDoesNotFit` | The value is none of the column's type | Ask with another value |
 | `NotComparable` | The column cannot be compared or ordered that way, whatever the value | Name another column |
 | `PositionLost` | It no longer reads changes from that position | Read the set whole again |
-| `Unexpected` | Its answer is not understood, so nothing is concluded from it | Look at the source: it may not be an OData 4 service, or not do what is asked |
+| `Unexpected` | Its answer is not understood, so nothing is concluded from it | Look at the source: it may not be an OData 4 service, not do what is asked, or, when it answered `400`, want a smaller `pageSize` |
 
 ## Developing
 

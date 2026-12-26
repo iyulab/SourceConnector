@@ -25,7 +25,7 @@ public sealed class ODataSource : IFollowedSource
     /// <param name="http">The caller's client, shared as it likes. <see cref="SourceHttp.CreateClient"/> makes one that sends a credential nowhere else.</param>
     /// <param name="serviceRoot">The service root, where <c>$metadata</c> is.</param>
     /// <param name="account">The account to read with; null when the service asks for none.</param>
-    /// <param name="pageSize">The rows asked for at a time. Many services refuse more than a few thousand.</param>
+    /// <param name="pageSize">The rows asked for at a time. A service that allows fewer answers <c>400</c>: ask for no more than it allows.</param>
     /// <param name="time">The clock; the system's when omitted.</param>
     public ODataSource(HttpClient http, Uri serviceRoot, HttpAccount? account = null, int pageSize = 500, TimeProvider? time = null)
     {
@@ -138,7 +138,7 @@ public sealed class ODataSource : IFollowedSource
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(column);
         var asked = await AskAsync(new SourceRead(setName, [column]) { Where = where ?? [] }, cancellationToken).ConfigureAwait(false);
-        RequireComparable(asked.Set, column);
+        RequireOrdered(asked.Set, column);
         var filter = string.Join(" and ", asked.Conditions.Append($"{column} ne null"));
         var (rows, answeredAt) = await ReadRowsAsync(setName, Query([column], filter, $"{column} desc", 1), cancellationToken).ConfigureAwait(false);
         return new SourceNewest(rows.Rows.Count == 0 ? null : SourceRow.TextOf(Value(rows.Rows[0], setName, column)), answeredAt);
@@ -183,6 +183,15 @@ public sealed class ODataSource : IFollowedSource
         }
     }
 
+    private static void RequireOrdered(ODataSet set, string column)
+    {
+        RequireComparable(set, column);
+        if (set.Columns[column].Kind == SourceType.Boolean)
+        {
+            throw new SourceFailureException(SourceFailureKind.NotComparable, $"The column '{column}' of '{set.Name}' is true or false, and neither is the greater.") { Subject = column };
+        }
+    }
+
     private static void RequireWhole(SourceRead read)
     {
         if (read is not { Key: null, Where.Count: 0, Limit: null })
@@ -204,6 +213,11 @@ public sealed class ODataSource : IFollowedSource
             return column.Type == "Edm.String"
                 ? $"contains(tolower({column.Name}),{column.Literal(condition.Value.ToLowerInvariant())})"
                 : throw new SourceFailureException(SourceFailureKind.NotComparable, $"The column '{column.Name}' of '{set.Name}' does not hold text, and words are looked for in text only.") { Subject = column.Name };
+        }
+
+        if (condition.Comparison == SourceComparison.AtLeast)
+        {
+            RequireOrdered(set, column.Name);
         }
 
         RequireComparable(set, column.Name);

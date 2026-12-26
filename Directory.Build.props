@@ -13,6 +13,8 @@
   <PropertyGroup>
     <Version>0.1.0</Version>
     <Authors>iyulab</Authors>
+    <!-- What a build server packs holds no path of the machine it was built on. -->
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
     <Copyright>Copyright (c) 2026 iyulab</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/iyulab/SourceConnector</PackageProjectUrl>

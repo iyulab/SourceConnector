@@ -20,6 +20,12 @@ internal sealed record ODataPage(IReadOnlyList<JsonElement> Rows, string? Next, 
             throw new SourceFailureException(SourceFailureKind.Unexpected, $"The source's answer for '{set}' holds no list of rows.") { Subject = set };
         }
 
+        // a service that breaks off half way may close the list and say so after it, long after it answered 200
+        if (body.RootElement.TryGetProperty("error", out _) || Control(body.RootElement, "error") is not null)
+        {
+            throw new SourceFailureException(SourceFailureKind.Unexpected, $"The source's answer for '{set}' ends in an error.") { Subject = set };
+        }
+
         return new ODataPage([.. value.Clone().EnumerateArray()], Link(body.RootElement, "nextLink", set), Link(body.RootElement, "deltaLink", set));
     }
 

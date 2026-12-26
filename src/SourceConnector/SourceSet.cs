@@ -30,7 +30,7 @@ public enum SourceType
     /// <summary>A number that may have a fraction.</summary>
     Number,
 
-    /// <summary>True or false.</summary>
+    /// <summary>True or false. Neither is the greater: it is compared for being equal only.</summary>
     Boolean,
 
     /// <summary>A date without a time.</summary>
@@ -42,6 +42,6 @@ public enum SourceType
     /// <summary>A point in time.</summary>
     Timestamp,
 
-    /// <summary>Anything else: it can be given, but no condition compares its value and no read is ordered by it.</summary>
+    /// <summary>Anything else, such as a structure, a list, binary data, a duration or a place: it can be given, but no condition compares its value and no read is ordered by it.</summary>
     Other,
 }

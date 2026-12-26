@@ -65,6 +65,12 @@ internal sealed class ODataService(HttpClient http, Uri serviceRoot, HttpAccount
                 continue;
             }
 
+            if (response.StatusCode == HttpStatusCode.Unauthorized && credential is not null)
+            {
+                response.Dispose();
+                throw account!.Refuse(credential);
+            }
+
             try
             {
                 if (passes?.Invoke(response.StatusCode) != true)

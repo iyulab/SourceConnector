@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 
@@ -17,6 +18,13 @@ public abstract class HttpAccount
     /// </summary>
     /// <exception cref="SourceFailureException">There is none to send; <see cref="SourceFailureKind.Refused"/> also while a refused account rests.</exception>
     public abstract ValueTask<AuthenticationHeaderValue> AuthorizeAsync(AuthenticationHeaderValue? refused, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Told that the source answered <c>401</c> to <paramref name="credential"/> as well, which was given in place of a refused one: the account is
+    /// not presented again for a while.
+    /// </summary>
+    /// <returns>The failure to throw.</returns>
+    public abstract SourceFailureException Refuse(AuthenticationHeaderValue credential);
 
     /// <summary>A user name and a password, sent with every request (HTTP Basic).</summary>
     public static HttpAccount Basic(string user, SecretProvider password, RefusalRest? rest = null, TimeProvider? time = null)
@@ -41,8 +49,10 @@ public abstract class HttpAccount
             var credential = write(await secret(cancellationToken).ConfigureAwait(false));
 
             // a secret that was changed meanwhile is another credential, and has not been refused
-            return refused is null || !credential.Equals(refused) ? credential : throw resting.Refuse(SourceFailureKind.Refused, null, null);
+            return refused is null || !credential.Equals(refused) ? credential : throw Refuse(credential);
         }
+
+        public override SourceFailureException Refuse(AuthenticationHeaderValue credential) => resting.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null);
     }
 }
 

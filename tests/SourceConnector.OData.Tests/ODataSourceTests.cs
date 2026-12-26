@@ -155,6 +155,7 @@ public sealed class ODataSourceTests : IDisposable
     [InlineData("Status", SourceComparison.Contains, "lost", SourceFailureKind.NotComparable)]
     [InlineData("Tags", SourceComparison.Equal, "a", SourceFailureKind.NotComparable)]
     [InlineData("Tags", SourceComparison.AtLeast, "a", SourceFailureKind.NotComparable)]
+    [InlineData("Urgent", SourceComparison.AtLeast, "true", SourceFailureKind.NotComparable)]
     public async Task A_value_that_does_not_fit_is_told_from_a_column_no_value_fits_and_neither_is_sent(
         string column, SourceComparison comparison, string value, SourceFailureKind kind)
     {
@@ -240,6 +241,8 @@ public sealed class ODataSourceTests : IDisposable
     [InlineData("""{"value":[{"Id":"a"}]}""")]
     [InlineData("""{"value":[{"Id":null,"Title":"t"}]}""")]
     [InlineData("""{"error":"x"}""")]
+    [InlineData("""{"value":[],"error":{"code":"x"}}""")]
+    [InlineData("""{"value":[],"@odata.error":{"code":"x"}}""")]
     [InlineData("<html>")]
     public async Task An_answer_nothing_may_be_concluded_from_is_not_an_end(string answer)
     {
@@ -289,6 +292,31 @@ public sealed class ODataSourceTests : IDisposable
         service.TokensToIssue.Enqueue("second");
 
         await FailsAsync(SourceFailureKind.Refused, Token());
+    }
+
+    [Theory]
+    [InlineData("same", "same")]
+    [InlineData("first", "second")]
+    public async Task An_account_that_gets_tokens_the_service_refuses_is_left_alone_for_longer_each_time(string first, string second)
+    {
+        service.RequiredToken = "right";
+        var clock = new Clock();
+        var source = Source(account: new ClientCredentials(http, new Uri("http://localhost/token"), "id", _ => ValueTask.FromResult("secret"), time: clock));
+        foreach (var token in new[] { first, second, first, second, "right" })
+        {
+            service.TokensToIssue.Enqueue(token);
+        }
+
+        for (var cycle = 1; cycle <= 2; cycle++)
+        {
+            var failures = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Assert.ThrowsAsync<SourceFailureException>(() => source.DescribeAsync("Orders", cancellationToken: Cancel))));
+
+            Assert.All(failures, f => Assert.Equal((SourceFailureKind.Refused, TimeSpan.FromSeconds(30 * cycle)), (f.Kind, f.RetryAfter)));
+            Assert.Equal(2 * cycle, service.Requests.Count(r => r == "/token"));
+            clock.Now += TimeSpan.FromSeconds(30 * cycle);
+        }
+
+        Assert.Equal("Orders", (await source.DescribeAsync("Orders", cancellationToken: Cancel)).Name);
     }
 
     [Fact]

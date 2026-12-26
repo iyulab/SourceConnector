@@ -80,7 +80,8 @@ internal sealed class ODataModel
 
             foreach (var property in type.Declared.Elements().Where(e => e.Name.LocalName == "Property"))
             {
-                if (Attribute(property, "Name") is { } column)
+                // a stream is read at an address of its own and never comes in a row
+                if (Attribute(property, "Name") is { } column && Attribute(property, "Type") != "Edm.Stream")
                 {
                     columns.TryAdd(column, Column(column, Attribute(property, "Type") ?? ""));
                 }
