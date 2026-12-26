@@ -99,6 +99,9 @@ if (position is not null)
 Where there is no such record, a column the source sets on every change does for additions and changes, though not for deletions:
 `ReadNewestAsync` gives its greatest value, and `SourceCondition.AtLeast` begins the next read there.
 
+A page's `CaughtUpTo` tells how far the record of changes had come, for a service that says so in the response header `Iyu-Caught-Up-To`. The OData
+standard has no word for it. For other services it is null, and `AskedAt`, the time the page was asked for, is the closest there is.
+
 ## What an OData service has to answer
 
 The reads use `$select`, `$filter`, `$orderby` and `$top`, and page with `gt` on the key. A service that does not compare its key that way, text keys
