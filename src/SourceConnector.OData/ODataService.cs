@@ -71,6 +71,11 @@ internal sealed class ODataService(HttpClient http, Uri serviceRoot, HttpAccount
                 throw account!.Refuse(credential);
             }
 
+            if (credential is not null)
+            {
+                account!.LetIn(credential);
+            }
+
             try
             {
                 if (passes?.Invoke(response.StatusCode) != true)

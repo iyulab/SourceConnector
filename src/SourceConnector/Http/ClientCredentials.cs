@@ -23,9 +23,6 @@ public sealed class ClientCredentials(
     /// <summary>The longest a token is waited for, whatever the client's own limit.</summary>
     private static readonly TimeSpan LongestAsk = TimeSpan.FromSeconds(100);
 
-    /// <summary>A token that replaced a refused one and is refused within this time was never let in; later, it was withdrawn like any other.</summary>
-    private static readonly TimeSpan SoonAfter = TimeSpan.FromSeconds(30);
-
     private readonly RefusedAccount resting = new(rest, time);
 
     // apart from the above: a token endpoint that goes on giving tokens says nothing of whether the source takes them
@@ -37,8 +34,8 @@ public sealed class ClientCredentials(
     /// <summary>The token given up because the source refused it, until another is asked for.</summary>
     private AuthenticationHeaderValue? givenUp;
 
-    /// <summary>The last token that took the place of a refused one, and when it did.</summary>
-    private (AuthenticationHeaderValue Token, DateTimeOffset At)? replacement;
+    /// <summary>The token that took the place of a refused one, until the source lets it in.</summary>
+    private AuthenticationHeaderValue? untried;
 
     /// <inheritdoc />
     public override async ValueTask<AuthenticationHeaderValue> AuthorizeAsync(AuthenticationHeaderValue? refused, CancellationToken cancellationToken)
@@ -48,8 +45,9 @@ public sealed class ClientCredentials(
             Task<(AuthenticationHeaderValue Token, DateTimeOffset RenewAt)> asked;
             lock (gate)
             {
-                // whoever is the first to say so: a read that began late got this one as its first, and would ask for one more
-                if (refused is not null && replacement is { } last && last.Token.Equals(refused) && time.GetUtcNow() - last.At < SoonAfter)
+                // whoever is the first to say so: a read that began late got this one as its first, and would ask for one more.
+                // One that was let in before was withdrawn, and is replaced.
+                if (refused is not null && refused.Equals(untried))
                 {
                     throw Refuse(refused);
                 }
@@ -91,6 +89,15 @@ public sealed class ClientCredentials(
         {
             asking = null;
             return turnedAway.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void LetIn(AuthenticationHeaderValue credential)
+    {
+        lock (gate)
+        {
+            untried = credential.Equals(untried) ? null : untried;
         }
     }
 
@@ -156,7 +163,7 @@ public sealed class ClientCredentials(
             {
                 lock (gate)
                 {
-                    replacement = (credential, time.GetUtcNow());
+                    untried = credential;
                 }
             }
 

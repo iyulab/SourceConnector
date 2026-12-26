@@ -285,6 +285,21 @@ public sealed class ODataSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_token_withdrawn_again_and_again_after_it_was_let_in_is_renewed_each_time()
+    {
+        Fill(1);
+        var source = Source(account: Token());
+        foreach (var token in new[] { "first", "second", "third", "fourth" })
+        {
+            service.TokensToIssue.Enqueue(token);
+            service.RequiredToken = token;
+            Assert.Equal(["k0"], await KeysAsync(source.ReadAsync(Orders, Cancel)));
+        }
+
+        Assert.Equal(4, service.Requests.Count(r => r == "/token"));
+    }
+
+    [Fact]
     public async Task A_second_refusal_is_a_refusal()
     {
         service.RequiredToken = "never";

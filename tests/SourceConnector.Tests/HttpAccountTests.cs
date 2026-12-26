@@ -104,12 +104,12 @@ public sealed class HttpAccountTests : IDisposable
     }
 
     [Fact]
-    public async Task A_token_that_replaced_a_refused_one_and_is_withdrawn_later_is_replaced()
+    public async Task A_token_that_replaced_a_refused_one_and_is_withdrawn_after_it_was_let_in_is_replaced()
     {
         var account = Token();
         var second = await account.AuthorizeAsync(await account.AuthorizeAsync(null, Cancel), Cancel);
 
-        clock.Now += TimeSpan.FromMinutes(5);
+        account.LetIn(second);
 
         Assert.Equal("t3", (await account.AuthorizeAsync(second, Cancel)).Parameter);
     }

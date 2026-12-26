@@ -26,6 +26,14 @@ public abstract class HttpAccount
     /// <returns>The failure to throw.</returns>
     public abstract SourceFailureException Refuse(AuthenticationHeaderValue credential);
 
+    /// <summary>
+    /// Told that the source answered a request with <paramref name="credential"/> otherwise than with <c>401</c>. When it answers <c>401</c> to it
+    /// later, the credential was withdrawn and the account not refused.
+    /// </summary>
+    public virtual void LetIn(AuthenticationHeaderValue credential)
+    {
+    }
+
     /// <summary>A user name and a password, sent with every request (HTTP Basic).</summary>
     public static HttpAccount Basic(string user, SecretProvider password, RefusalRest? rest = null, TimeProvider? time = null)
     {
