@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-28)
 
 - Conditions can be alternatives: `SourceFilter.Any`, with `SourceFilter.All` inside it. `SourceRead.Where` and `ISource.ReadNewestAsync` take
   `SourceFilter`, of which `SourceCondition` is one. To move: write `new SourceCondition(…)` where a condition was a bare `new(…)` in `Where`, and take the
