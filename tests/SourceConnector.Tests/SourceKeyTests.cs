@@ -28,4 +28,11 @@ public sealed class SourceKeyTests
         Assert.Equal(
             new SourceCondition("c", SourceComparison.AtLeast, "2025-12-31T15:00:00.0000001Z"),
             SourceCondition.AtLeast("c", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(9)).AddTicks(1)));
+
+    [Fact]
+    public void Filters_are_put_together_out_of_one_or_more()
+    {
+        Assert.Throws<ArgumentException>(() => SourceFilter.Any());
+        Assert.Throws<ArgumentException>(() => SourceFilter.All(SourceCondition.Empty("c"), null!));
+    }
 }

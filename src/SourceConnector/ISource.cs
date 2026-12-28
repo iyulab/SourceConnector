@@ -38,7 +38,7 @@ public interface ISource
     /// The greatest value of <paramref name="column"/> among the rows that meet <paramref name="where"/>, as the source writes it: for a column the
     /// source sets when a row changes, where the next read of what changed begins (<see cref="SourceCondition.AtLeast(string, string)"/>).
     /// </summary>
-    Task<SourceNewest> ReadNewestAsync(string setName, string column, IReadOnlyList<SourceCondition>? where = null, CancellationToken cancellationToken = default);
+    Task<SourceNewest> ReadNewestAsync(string setName, string column, IReadOnlyList<SourceFilter>? where = null, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A source that can keep a record of what changed in a set, and be read from a position in it.</summary>

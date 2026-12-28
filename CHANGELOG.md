@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Conditions can be alternatives: `SourceFilter.Any`, with `SourceFilter.All` inside it. `SourceRead.Where` and `ISource.ReadNewestAsync` take
+  `SourceFilter`, of which `SourceCondition` is one. To move: write `new SourceCondition(…)` where a condition was a bare `new(…)` in `Where`, and take the
+  wider type in an `ISource` of your own.
+- `AtMost` and `Less` bound a column from above.
+
 ## 0.1.0 (2026-12-27)
 
 - `SourceConnector`: the contract every source is read through (`ISource`, `IFollowedSource`), and accounts for sources read over HTTP: a user name

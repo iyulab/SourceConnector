@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace SourceConnector.OData.Tests;
 
 /// <summary>
-/// Evaluates the part of <c>$filter</c> the fake understands: <c>and</c>, <c>or</c>, parentheses, <c>eq</c>, <c>ne</c>, <c>gt</c>, <c>ge</c> and
-/// <c>contains(tolower(…),…)</c>, with the precedence OData gives them. Anything else fails the test that wrote it.
+/// Evaluates the part of <c>$filter</c> the fake understands: <c>and</c>, <c>or</c>, parentheses, <c>eq</c>, <c>ne</c>, <c>gt</c>, <c>ge</c>,
+/// <c>lt</c>, <c>le</c> and <c>contains(tolower(…),…)</c>, with the precedence OData gives them. Anything else fails the test that wrote it.
 /// </summary>
 internal sealed partial class FakeFilter
 {
@@ -85,6 +85,8 @@ internal sealed partial class FakeFilter
             "ne" => row => Compare(row[token], value) != 0,
             "gt" => row => row[token] is not null && Compare(row[token], value) > 0,
             "ge" => row => row[token] is not null && Compare(row[token], value) >= 0,
+            "lt" => row => row[token] is not null && Compare(row[token], value) < 0,
+            "le" => row => row[token] is not null && Compare(row[token], value) <= 0,
             _ => throw new InvalidOperationException($"The fake does not know '{comparison}'."),
         };
     }

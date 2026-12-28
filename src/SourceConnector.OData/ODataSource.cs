@@ -134,7 +134,7 @@ public sealed class ODataSource : IFollowedSource
     }
 
     /// <inheritdoc />
-    public async Task<SourceNewest> ReadNewestAsync(string setName, string column, IReadOnlyList<SourceCondition>? where = null, CancellationToken cancellationToken = default)
+    public async Task<SourceNewest> ReadNewestAsync(string setName, string column, IReadOnlyList<SourceFilter>? where = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(column);
         var asked = await AskAsync(new SourceRead(setName, [column]) { Where = where ?? [] }, cancellationToken).ConfigureAwait(false);
@@ -160,7 +160,7 @@ public sealed class ODataSource : IFollowedSource
             RequireWhole(read);
         }
 
-        var set = await SetAsync(read.Set, [.. read.Columns, .. read.Key ?? [], .. read.Where.Select(w => w.Column)], cancellationToken).ConfigureAwait(false);
+        var set = await SetAsync(read.Set, [.. read.Columns, .. read.Key ?? [], .. read.Where.SelectMany(Conditions).Select(w => w.Column)], cancellationToken).ConfigureAwait(false);
         var key = read.Key is { Count: > 0 } named ? named : set.Key;
         if (key.Count == 0)
         {
@@ -172,7 +172,7 @@ public sealed class ODataSource : IFollowedSource
             RequireComparable(set, column);
         }
 
-        return new Asked(read, set, key, [.. read.Where.Select(w => Condition(set, w))]);
+        return new Asked(read, set, key, [.. read.Where.Select(w => Written(set, w))]);
     }
 
     private static void RequireComparable(ODataSet set, string column)
@@ -200,6 +200,20 @@ public sealed class ODataSource : IFollowedSource
         }
     }
 
+    private static IEnumerable<SourceCondition> Conditions(SourceFilter filter) => filter switch
+    {
+        SourceAny any => any.Filters.SelectMany(Conditions),
+        SourceAll all => all.Filters.SelectMany(Conditions),
+        _ => [(SourceCondition)filter],
+    };
+
+    private static string Written(ODataSet set, SourceFilter filter) => filter switch
+    {
+        SourceAny any => $"({string.Join(" or ", any.Filters.Select(f => Written(set, f)))})",
+        SourceAll all => $"({string.Join(" and ", all.Filters.Select(f => Written(set, f)))})",
+        _ => Condition(set, (SourceCondition)filter),
+    };
+
     private static string Condition(ODataSet set, SourceCondition condition)
     {
         var column = set.Columns[condition.Column];
@@ -215,7 +229,7 @@ public sealed class ODataSource : IFollowedSource
                 : throw new SourceFailureException(SourceFailureKind.NotComparable, $"The column '{column.Name}' of '{set.Name}' does not hold text, and words are looked for in text only.") { Subject = column.Name };
         }
 
-        if (condition.Comparison == SourceComparison.AtLeast)
+        if (condition.Comparison != SourceComparison.Equal)
         {
             RequireOrdered(set, column.Name);
         }
@@ -223,7 +237,15 @@ public sealed class ODataSource : IFollowedSource
         RequireComparable(set, column.Name);
         var literal = column.Literal(condition.Value)
             ?? throw new SourceFailureException(SourceFailureKind.ValueDoesNotFit, $"The column '{column.Name}' of '{set.Name}' is of the type '{column.Type}', and the value it is to be compared with is not.") { Subject = column.Name };
-        return $"{column.Name} {(condition.Comparison == SourceComparison.Equal ? "eq" : "ge")} {literal}";
+        var compares = condition.Comparison switch
+        {
+            SourceComparison.Equal => "eq",
+            SourceComparison.AtLeast => "ge",
+            SourceComparison.AtMost => "le",
+            SourceComparison.Less => "lt",
+            _ => throw new ArgumentOutOfRangeException(nameof(condition), condition.Comparison, "There is no such comparison."),
+        };
+        return $"{column.Name} {compares} {literal}";
     }
 
     /// <summary>
@@ -234,13 +256,14 @@ public sealed class ODataSource : IFollowedSource
     {
         var (read, set) = (asked.Read, asked.Set);
         string[] order = [.. asked.Key.Concat(set.Key).Distinct(StringComparer.Ordinal)];
-        string[] columns = [.. order.Concat(read.Columns).Concat(read.Where.Select(w => w.Column)).Distinct(StringComparer.Ordinal)];
+        string[] columns = [.. order.Concat(read.Columns).Concat(read.Where.SelectMany(Conditions).Select(w => w.Column)).Distinct(StringComparer.Ordinal)];
 
-        // the set's own key is never empty, and a column that is compared with a value is not either: the condition is left out there
+        // the set's own key is never empty, and a column that is compared with a value is not either, unless an
+        // alternative lets it be: the condition is left out there
         var named = asked.Key.Except(set.Key, StringComparer.Ordinal)
-            .Except(read.Where.Where(w => w.Comparison is not SourceComparison.Empty).Select(w => w.Column), StringComparer.Ordinal)
+            .Except(read.Where.OfType<SourceCondition>().Where(w => w.Comparison is not SourceComparison.Empty).Select(w => w.Column), StringComparer.Ordinal)
             .Select(k => $"{k} ne null").ToList();
-        var looksUp = read.Where.Any(w => w.Comparison is SourceComparison.Equal or SourceComparison.Contains);
+        var looksUp = read.Where.Any(LooksUp);
         var seen = new HashSet<SourceKey>();
         var given = 0;
         for (string? after = null; ;)
@@ -266,7 +289,7 @@ public sealed class ODataSource : IFollowedSource
                 throw Repeated(read.Set);
             }
 
-            var rows = answer.Rows.Where(row => read.Where.All(w => Meets(row, read.Set, w))).Select(row => Row(row, asked)).Take(read.Limit - given ?? int.MaxValue).ToList();
+            var rows = answer.Rows.Where(row => read.Where.All(w => MayMeet(row, read.Set, w))).Select(row => Row(row, asked)).Take(read.Limit - given ?? int.MaxValue).ToList();
             given += rows.Count;
             if (rows.Count > 0)
             {
@@ -284,16 +307,31 @@ public sealed class ODataSource : IFollowedSource
         }
     }
 
+    /// <summary>Whether only rows that a value names are given, and not the greater part of a set: every alternative has to name them.</summary>
+    private static bool LooksUp(SourceFilter filter) => filter switch
+    {
+        SourceAny any => any.Filters.All(LooksUp),
+        SourceAll all => all.Filters.Any(LooksUp),
+        _ => ((SourceCondition)filter).Comparison is SourceComparison.Equal or SourceComparison.Contains,
+    };
+
     /// <summary>
-    /// Whether the row meets the condition by the letter. A service may match without regard to case, or read <c>007</c> as 7; that does not decide
-    /// which row a value names.
+    /// Whether the row meets the filter by the letter. A service may match without regard to case, or read <c>007</c> as 7; that does not decide
+    /// which row a value names. How a value is ordered is the service's to say: a row is left out only where no order could have let it in.
     /// </summary>
-    private static bool Meets(JsonElement row, string set, SourceCondition condition) => condition.Comparison switch
+    private static bool MayMeet(JsonElement row, string set, SourceFilter filter) => filter switch
+    {
+        SourceAny any => any.Filters.Any(f => MayMeet(row, set, f)),
+        SourceAll all => all.Filters.All(f => MayMeet(row, set, f)),
+        _ => MayMeet(row, set, (SourceCondition)filter),
+    };
+
+    private static bool MayMeet(JsonElement row, string set, SourceCondition condition) => condition.Comparison switch
     {
         SourceComparison.Equal => SourceRow.TextOf(Value(row, set, condition.Column)) == condition.Value,
         SourceComparison.Contains => SourceRow.TextOf(Value(row, set, condition.Column))?.Contains(condition.Value, StringComparison.OrdinalIgnoreCase) == true,
         SourceComparison.Empty => SourceRow.TextOf(Value(row, set, condition.Column)) is null,
-        _ => true,
+        _ => SourceRow.TextOf(Value(row, set, condition.Column)) is not null,
     };
 
     /// <summary>The rows after <paramref name="last"/>: a later first column, or the same and a later second, and so on.</summary>

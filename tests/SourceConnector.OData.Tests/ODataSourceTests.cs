@@ -148,6 +148,67 @@ public sealed class ODataSourceTests : IDisposable
         Assert.Equal(["k2"], await KeysAsync(Source().ReadAsync(Orders with { Where = [SourceCondition.Contains("Title", "pump"), SourceCondition.Equal("Priority", "2")] }, Cancel)));
     }
 
+    [Fact]
+    public async Task A_period_begins_with_its_first_moment_and_ends_before_or_with_its_last()
+    {
+        Fill(5);
+        service.Orders.Put("k9", "no stamp");
+        var (first, last) = (T0.AddMinutes(1), T0.AddMinutes(3));
+        var source = Source(pageSize: 1);
+
+        Assert.Equal(["k1", "k2"], await KeysAsync(source.ReadAsync(Orders with { Where = [SourceCondition.AtLeast("UpdatedAt", first), SourceCondition.Less("UpdatedAt", last)] }, Cancel)));
+        Assert.Equal(["k1", "k2", "k3"], await KeysAsync(source.ReadAsync(Orders with { Where = [SourceCondition.AtLeast("UpdatedAt", first), SourceCondition.AtMost("UpdatedAt", last)] }, Cancel)));
+    }
+
+    [Fact]
+    public async Task Alternatives_are_read_in_one_read_beside_what_every_row_has_to_meet()
+    {
+        service.Orders.Put("k1", "coat", T0, 1);
+        service.Orders.Put("k2", "coat", T0.AddDays(40), 1);
+        service.Orders.Put("k3", "coat", null, 1);
+        service.Orders.Put("k4", "coat", null, 2);
+        service.Orders.Put("k5", "seal", null, 1);
+        var open = SourceFilter.Any(SourceCondition.Empty("UpdatedAt"), SourceCondition.AtLeast("UpdatedAt", T0.AddDays(30)));
+
+        Assert.Equal(["k2", "k3"], await KeysAsync(Source(pageSize: 1).ReadAsync(Orders with { Where = [SourceCondition.Equal("Title", "coat"), open, SourceCondition.Equal("Priority", "1")] }, Cancel)));
+        Assert.Equal(["k1", "k4"], await KeysAsync(Source(pageSize: 1).ReadAsync(
+            Orders with { Where = [SourceFilter.Any(SourceCondition.Equal("Id", "k1"), SourceFilter.All(SourceCondition.Empty("UpdatedAt"), SourceCondition.Equal("Priority", "2")))] }, Cancel)));
+        Assert.Equal("2026-02-10T00:00:00+00:00", (await Source().ReadNewestAsync("Orders", "UpdatedAt", [open], Cancel)).Value);
+    }
+
+    [Fact]
+    public async Task Of_alternatives_that_name_values_each_is_meant_to_the_letter()
+    {
+        service.Orders.Put("k1", "ABC");
+        service.Orders.Put("k2", "abc");
+        service.Orders.Put("k3", "DEF");
+        service.Loose = true;
+
+        Assert.Equal(["k2", "k3"], await KeysAsync(Source().ReadAsync(Orders with { Where = [SourceFilter.Any(SourceCondition.Equal("Title", "abc"), SourceCondition.Equal("Title", "DEF"))] }, Cancel)));
+    }
+
+    [Fact]
+    public async Task A_key_of_the_callers_that_an_alternative_lets_be_empty_still_keys_no_row()
+    {
+        service.Orders.Put("k1", "coat", null, 1);
+        service.Orders.Put("k2", null, null, 1);
+
+        var rows = await RowsAsync(Source().ReadAsync(
+            new("Orders", ["Id"]) { Key = ["Title"], Where = [SourceFilter.Any(SourceCondition.Equal("Title", "coat"), SourceCondition.Equal("Priority", "1"))] }, Cancel));
+
+        Assert.Equal(["k1"], rows.Select(r => r.Text("Id")));
+    }
+
+    [Fact]
+    public async Task Alternatives_that_do_not_all_name_values_are_read_until_a_page_is_empty()
+    {
+        Fill(3);
+        service.Cap = 2;
+        SourceFilter named = SourceCondition.Equal("Id", "k0"), from = SourceCondition.AtLeast("UpdatedAt", T0);
+
+        Assert.Equal(["k0", "k1", "k2"], await KeysAsync(Source(pageSize: 5).ReadAsync(Orders with { Where = [SourceFilter.Any(named, from)] }, Cancel)));
+    }
+
     [Theory]
     [InlineData("Priority", SourceComparison.Equal, "1 or 1 eq 1", SourceFailureKind.ValueDoesNotFit)]
     [InlineData("Status", SourceComparison.Equal, "lost", SourceFailureKind.ValueDoesNotFit)]
@@ -156,13 +217,19 @@ public sealed class ODataSourceTests : IDisposable
     [InlineData("Tags", SourceComparison.Equal, "a", SourceFailureKind.NotComparable)]
     [InlineData("Tags", SourceComparison.AtLeast, "a", SourceFailureKind.NotComparable)]
     [InlineData("Urgent", SourceComparison.AtLeast, "true", SourceFailureKind.NotComparable)]
+    [InlineData("Urgent", SourceComparison.AtMost, "true", SourceFailureKind.NotComparable)]
+    [InlineData("Tags", SourceComparison.Less, "a", SourceFailureKind.NotComparable)]
+    [InlineData("Priority", SourceComparison.Less, "1 or 1 eq 1", SourceFailureKind.ValueDoesNotFit)]
     public async Task A_value_that_does_not_fit_is_told_from_a_column_no_value_fits_and_neither_is_sent(
         string column, SourceComparison comparison, string value, SourceFailureKind kind)
     {
-        var failure = await Assert.ThrowsAsync<SourceFailureException>(() => KeysAsync(Source().ReadAsync(Orders with { Where = [new(column, comparison, value)] }, Cancel)));
+        var failure = await Assert.ThrowsAsync<SourceFailureException>(() => KeysAsync(Source().ReadAsync(Orders with { Where = [new SourceCondition(column, comparison, value)] }, Cancel)));
 
-        Assert.Equal((kind, column), (failure.Kind, failure.Subject));
-        Assert.Equal(["/odata/$metadata"], service.Requests);
+        var inside = await Assert.ThrowsAsync<SourceFailureException>(() =>
+            KeysAsync(Source().ReadAsync(Orders with { Where = [SourceFilter.Any(SourceCondition.Equal("Id", "k1"), new SourceCondition(column, comparison, value))] }, Cancel)));
+
+        Assert.All([failure, inside], f => Assert.Equal((kind, column), (f.Kind, f.Subject)));
+        Assert.All(service.Requests, r => Assert.Equal("/odata/$metadata", r));
     }
 
     [Fact]

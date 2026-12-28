@@ -61,10 +61,34 @@ ask the source each time; `DescribeAsync` takes a `maxAge` for a caller that ask
 |---|---|---|
 | `Equal` | hold that value, to the letter | any but `Other` |
 | `AtLeast` | hold that value or a greater one, in the source's order | any but `Other` and `Boolean` |
+| `AtMost` | hold that value or a smaller one, in the source's order | any but `Other` and `Boolean` |
+| `Less` | hold a smaller value, in the source's order | any but `Other` and `Boolean` |
 | `Contains` | have those words in the text, letter case aside | `Text` |
 | `Empty` | hold nothing | any |
 
-`Other` is what `DescribeAsync` calls a structure, a collection, binary data, a duration or a place. `Limit` ends a read after so many rows.
+`Other` is what `DescribeAsync` calls a structure, a collection, binary data, a duration or a place. A row that holds nothing in the column meets `Empty` alone. `Limit` ends a read after so many rows.
+
+Every condition in `Where` has to be met. `SourceFilter.Any` makes alternatives of several, and `SourceFilter.All` puts some of them together
+inside it. It is one read all the same: a row that moves from one alternative to another meanwhile is not lost between two.
+
+<!-- snippet: compile packages="SourceConnector.OData" -->
+```csharp
+using SourceConnector;
+
+var today = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
+
+// finished last week
+var lastWeek = new SourceRead("Orders", ["Title"])
+{
+    Where = [SourceCondition.AtLeast("FinishedAt", today.AddDays(-7)), SourceCondition.Less("FinishedAt", today)],
+};
+
+// not finished, or finished in the last 30 days
+var recent = new SourceRead("Orders", ["Title"])
+{
+    Where = [SourceFilter.Any(SourceCondition.Empty("FinishedAt"), SourceCondition.AtLeast("FinishedAt", today.AddDays(-30)))],
+};
+```
 
 ## Following what changes
 
@@ -111,7 +135,7 @@ included, fails the read past the first page; it is not read in part.
 
 A service that gives fewer rows than it was asked for, though there are more, has to say so with a link to the next page, as the standard wants. A read
 of a whole set or of all rows from a value on does not rely on it: it goes on until a page is empty. A look-up, a read with `Equal` or `Contains`, does
-rely on it, and saves that last request.
+rely on it, and saves that last request. Alternatives are a look-up when each of them is one.
 
 A service answers `403` when the account may not read one set, as HTTP wants: that read fails, and the others go on. `401` says that the account itself
 is not let in. After one new token, where the account has them, every read with that account is then left alone for a while, whatever set it is of.
@@ -122,7 +146,8 @@ is not let in. After one new token, where the account has them, every read with 
 - **Rows do not hide one another.** Pages go on from the last key and not from a number of rows, so a row deleted meanwhile does not push
   another out of sight.
 - **A value is only a value.** What a condition compares with is written as a value of the column's type, or refused before anything is sent.
-- **`Equal` is to the letter,** also where the source compares without regard to case.
+- **`Equal` is to the letter,** also where the source compares without regard to case. One case is left: as an alternative beside `AtLeast`, `AtMost`
+  or `Less`, it may bring rows that the source matched loosely, since only the source can say which of the two let them in.
 - **Failures have a kind,** which means the same for every source. Messages hold neither credentials nor values of rows.
 - **A refused account is left alone for a while,** so that retries do not lock it at the source. Reads that begin at the same moment may each present a
   password or a key once before the first refusal is known.
