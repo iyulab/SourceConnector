@@ -412,6 +412,31 @@ public sealed class ODataSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task Reads_that_begin_together_present_a_wrong_key_once_and_a_changed_one_once_more()
+    {
+        service.RequiredToken = "right";
+        var (key, clock) = ("wrong", new Clock());
+        var source = Source(account: HttpAccount.Bearer(_ => ValueTask.FromResult(key), time: clock));
+
+        async Task<int> PresentedAsync()
+        {
+            var before = service.Requests.Count;
+            var failures = await Task.WhenAll(Enumerable.Range(0, 11).Select(_ => Assert.ThrowsAsync<SourceFailureException>(() => source.DescribeAsync("Orders", cancellationToken: Cancel))));
+            Assert.All(failures, f => Assert.Equal(SourceFailureKind.Refused, f.Kind));
+            return service.Requests.Count - before;
+        }
+
+        Assert.Equal(1, await PresentedAsync());
+        clock.Now += TimeSpan.FromSeconds(30);
+        key = "right";
+        await Task.WhenAll(Enumerable.Range(0, 11).Select(_ => source.DescribeAsync("Orders", cancellationToken: Cancel)));
+
+        // one that was let in says nothing of the one that took its place
+        key = "mistyped";
+        Assert.Equal(1, await PresentedAsync());
+    }
+
+    [Fact]
     public async Task A_key_the_service_refuses_is_known_at_sign_in_and_not_presented_again()
     {
         service.RequiredToken = "right";

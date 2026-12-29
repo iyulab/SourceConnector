@@ -149,8 +149,8 @@ is not let in. After one new token, where the account has them, every read with 
 - **`Equal` is to the letter,** also where the source compares without regard to case. One case is left: as an alternative beside `AtLeast`, `AtMost`
   or `Less`, it may bring rows that the source matched loosely, since only the source can say which of the two let them in.
 - **Failures have a kind,** which means the same for every source. Messages hold neither credentials nor values of rows.
-- **A refused account is left alone for a while,** so that retries do not lock it at the source. Reads that begin at the same moment may each present a
-  password or a key once before the first refusal is known.
+- **A refused account is left alone for a while,** so that retries do not lock it at the source. A password or a key the source has not answered yet
+  is presented by one read, and those that begin with it wait for that answer: a wrong one is a single failed sign-in.
 
 ## When a read fails
 

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Threading.Channels;
 using System.Web;
 using SourceConnector.Http;
 using Xunit;
@@ -61,6 +62,59 @@ public sealed class HttpAccountTests : IDisposable
         key = "new";
 
         Assert.Equal("new", (await account.AuthorizeAsync(sent, Cancel)).Parameter);
+    }
+
+    [Fact]
+    public async Task Requests_wait_for_the_first_answer_to_a_key_and_then_go_at_once()
+    {
+        using var held = new HeldSource();
+        using var client = new HttpClient(held, disposeHandler: false);
+        var account = HttpAccount.Basic("jo", _ => ValueTask.FromResult("password"));
+
+        var first = Enumerable.Range(0, 5).Select(_ => SendAsync(account, client)).ToList();
+        (await held.NextAsync()).SetResult(HttpStatusCode.Forbidden);
+
+        // let in, though not to this: the other four go without waiting for one another
+        var others = new[] { await held.NextAsync(), await held.NextAsync(), await held.NextAsync(), await held.NextAsync() };
+        Assert.All(others, o => o.SetResult(HttpStatusCode.OK));
+        Assert.Equal(1, (await Task.WhenAll(first)).Count(s => s == HttpStatusCode.Forbidden));
+    }
+
+    [Fact]
+    public async Task A_first_request_that_is_given_up_leaves_its_place_to_the_next()
+    {
+        using var held = new HeldSource();
+        using var client = new HttpClient(held, disposeHandler: false);
+        using var givenUp = new CancellationTokenSource();
+        var account = HttpAccount.Bearer(_ => ValueTask.FromResult("key"));
+
+        var first = SendAsync(account, client, givenUp.Token);
+        await held.NextAsync();
+        var second = SendAsync(account, client);
+        await givenUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        (await held.NextAsync()).SetResult(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, await second);
+    }
+
+    [Fact]
+    public async Task Requests_that_wait_for_a_source_that_does_not_answer_fail_with_the_first_and_a_later_one_asks_again()
+    {
+        using var held = new HeldSource();
+        using var client = new HttpClient(held, disposeHandler: false);
+        var account = HttpAccount.Bearer(_ => ValueTask.FromResult("key"));
+
+        var reads = Enumerable.Range(0, 5).Select(_ => SendAsync(account, client)).ToList();
+        (await held.NextAsync()).SetException(new HttpRequestException("gone"));
+        foreach (var read in reads)
+        {
+            Assert.Equal(SourceFailureKind.Down, (await Assert.ThrowsAsync<SourceFailureException>(() => read)).Kind);
+        }
+
+        var later = SendAsync(account, client);
+        (await held.NextAsync()).SetResult(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, await later);
     }
 
     [Fact]
@@ -167,6 +221,14 @@ public sealed class HttpAccountTests : IDisposable
         return failure;
     }
 
+    private static async Task<HttpStatusCode> SendAsync(HttpAccount account, HttpClient client, CancellationToken? cancel = null)
+    {
+        // a request nobody answers is a failed test and not one that never ends
+        using var response = await account.SendAsync(client, () => new HttpRequestMessage(HttpMethod.Get, "http://localhost/"), cancel ?? Cancel)
+            .WaitAsync(TimeSpan.FromSeconds(10), Cancel);
+        return response.StatusCode;
+    }
+
     private ClientCredentials Token(string? scope = null) => new(http, new Uri("http://localhost/token"), "id", _ => ValueTask.FromResult("s&cret"), scope, time: clock);
 
     private sealed class Clock : TimeProvider
@@ -174,6 +236,21 @@ public sealed class HttpAccountTests : IDisposable
         public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    /// <summary>A source whose every answer the test gives.</summary>
+    private sealed class HeldSource : HttpMessageHandler
+    {
+        private readonly Channel<TaskCompletionSource<HttpStatusCode>> asked = Channel.CreateUnbounded<TaskCompletionSource<HttpStatusCode>>();
+
+        public async Task<TaskCompletionSource<HttpStatusCode>> NextAsync() => await asked.Reader.ReadAsync(Cancel).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Cancel);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var answer = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            asked.Writer.TryWrite(answer);
+            return new HttpResponseMessage(await answer.Task.WaitAsync(cancellationToken));
+        }
     }
 
     private sealed class TokenEndpoint : HttpMessageHandler

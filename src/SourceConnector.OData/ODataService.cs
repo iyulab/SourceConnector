@@ -41,13 +41,28 @@ internal sealed class ODataService(HttpClient http, Uri serviceRoot, HttpAccount
         string relative, string accept, CancellationToken cancellationToken, string? prefer = null, Func<HttpStatusCode, bool>? passes = null)
     {
         var address = Below(relative) ?? throw new ArgumentException("The address leads outside the service.", nameof(relative));
-        AuthenticationHeaderValue? refused = null;
-        while (true)
+        var response = account is null
+            ? await SourceHttp.SendAsync(http, Request(), cancellationToken).ConfigureAwait(false)
+            : await account.SendAsync(http, Request, cancellationToken).ConfigureAwait(false);
+        try
         {
-            var credential = account is null ? null : await account.AuthorizeAsync(refused, cancellationToken).ConfigureAwait(false);
+            if (passes?.Invoke(response.StatusCode) != true)
+            {
+                SourceHttp.Check(response, time);
+            }
+
+            return response;
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+
+        HttpRequestMessage Request()
+        {
             var request = new HttpRequestMessage(HttpMethod.Get, address);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
-            request.Headers.Authorization = credential;
 
             // every OData 4 service can answer in 4.0, while some refuse a version they do not know
             request.Headers.TryAddWithoutValidation("OData-MaxVersion", "4.0");
@@ -56,40 +71,7 @@ internal sealed class ODataService(HttpClient http, Uri serviceRoot, HttpAccount
                 request.Headers.TryAddWithoutValidation("Prefer", prefer);
             }
 
-            var response = await SourceHttp.SendAsync(http, request, cancellationToken).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.Unauthorized && credential is not null && refused is null)
-            {
-                // a token may have been withdrawn early: one new one before calling it a refusal
-                refused = credential;
-                response.Dispose();
-                continue;
-            }
-
-            if (response.StatusCode == HttpStatusCode.Unauthorized && credential is not null)
-            {
-                response.Dispose();
-                throw account!.Refuse(credential);
-            }
-
-            if (credential is not null)
-            {
-                account!.LetIn(credential);
-            }
-
-            try
-            {
-                if (passes?.Invoke(response.StatusCode) != true)
-                {
-                    SourceHttp.Check(response, time);
-                }
-
-                return response;
-            }
-            catch
-            {
-                response.Dispose();
-                throw;
-            }
+            return request;
         }
     }
 

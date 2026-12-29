@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A wrong password or key is presented once, also when many reads begin together: they wait for the first answer. Before, each presented it, which
+  could lock the account at a source that counts failed sign-ins.
+- `HttpAccount.SendAsync` sends a request with the account, renews a token once, and tells the account what the source answered.
+
 ## 0.2.0 (2026-12-28)
 
 - Conditions can be alternatives: `SourceFilter.Any`, with `SourceFilter.All` inside it. `SourceRead.Where` and `ISource.ReadNewestAsync` take

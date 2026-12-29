@@ -34,6 +34,69 @@ public abstract class HttpAccount
     {
     }
 
+    /// <summary>Has the first request with a credential go ahead of the others; null when any number may go at once.</summary>
+    private protected virtual FirstAnswer? First => null;
+
+    /// <summary>
+    /// Sends a request with the account's credential. One the source answers <c>401</c> to is renewed once, where the account can. Until the source
+    /// has let a password or a key in, one request at a time presents it. The others wait for its answer, and fail with it when there is none.
+    /// </summary>
+    /// <param name="http">The client to send with; <see cref="SourceHttp.CreateClient"/> makes one that sends the credential nowhere else.</param>
+    /// <param name="request">Makes the request, again for each time it is sent. Its <c>Authorization</c> is set here.</param>
+    /// <param name="cancellationToken">Ends the wait for the answer.</param>
+    /// <returns>The answer, whatever its status other than <c>401</c>.</returns>
+    /// <exception cref="SourceFailureException">The account was refused or rests, or there was no answer.</exception>
+    public async Task<HttpResponseMessage> SendAsync(HttpClient http, Func<HttpRequestMessage> request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(request);
+        AuthenticationHeaderValue? refused = null;
+        TaskCompletionSource? turn = null;
+        SourceFailureException? unanswered = null;
+        try
+        {
+            while (true)
+            {
+                var credential = await AuthorizeAsync(refused, cancellationToken).ConfigureAwait(false);
+                if (turn is null && First?.Before(credential, out turn) is { } ahead)
+                {
+                    await ahead.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                var message = request();
+                message.Headers.Authorization = credential;
+                var response = await SourceHttp.SendAsync(http, message, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.Unauthorized)
+                {
+                    LetIn(credential);
+                    return response;
+                }
+
+                response.Dispose();
+                if (refused is not null)
+                {
+                    throw Refuse(credential);
+                }
+
+                // a token may have been withdrawn early: one new one before calling it a refusal
+                refused = credential;
+            }
+        }
+        catch (SourceFailureException e) when (turn is not null && e.Kind is SourceFailureKind.Down)
+        {
+            unanswered = e;
+            throw;
+        }
+        finally
+        {
+            if (turn is not null)
+            {
+                First!.End(turn, unanswered);
+            }
+        }
+    }
+
     /// <summary>A user name and a password, sent with every request (HTTP Basic).</summary>
     public static HttpAccount Basic(string user, SecretProvider password, RefusalRest? rest = null, TimeProvider? time = null)
     {
@@ -51,6 +114,8 @@ public abstract class HttpAccount
     {
         private readonly RefusedAccount resting = new(rest, time);
 
+        private protected override FirstAnswer First { get; } = new();
+
         public override async ValueTask<AuthenticationHeaderValue> AuthorizeAsync(AuthenticationHeaderValue? refused, CancellationToken cancellationToken)
         {
             resting.ThrowIfResting();
@@ -60,7 +125,13 @@ public abstract class HttpAccount
             return refused is null || !credential.Equals(refused) ? credential : throw Refuse(credential);
         }
 
-        public override SourceFailureException Refuse(AuthenticationHeaderValue credential) => resting.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null);
+        public override SourceFailureException Refuse(AuthenticationHeaderValue credential)
+        {
+            First.Refused();
+            return resting.Refuse(SourceFailureKind.Refused, HttpStatusCode.Unauthorized, null);
+        }
+
+        public override void LetIn(AuthenticationHeaderValue credential) => First.LetIn(credential);
     }
 }
 
