@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-30)
 
 - A wrong password or key is presented once, also when many reads begin together: they wait for the first answer. Before, each presented it, which
   could lock the account at a source that counts failed sign-ins.
